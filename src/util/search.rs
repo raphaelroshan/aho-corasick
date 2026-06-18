@@ -153,9 +153,15 @@ impl<'h> Input<'h> {
     /// # Panics
     ///
     /// This routine will panic if the given range could not be converted
-    /// to a valid [`Range`]. For example, this would panic when given
-    /// `0..=usize::MAX` since it cannot be represented using a half-open
-    /// interval in terms of `usize`.
+    /// to a valid [`Range`]. Specifically, this panics when the range
+    /// cannot be represented using a half-open interval in terms of
+    /// `usize`. This happens in either of the following cases:
+    ///
+    /// * The end bound is `Bound::Included(usize::MAX)`, e.g., as given by
+    ///   `0..=usize::MAX`.
+    /// * The start bound is `Bound::Excluded(usize::MAX)`. Standard range
+    ///   syntax cannot produce an excluded start bound, so this is only
+    ///   reachable through a custom `impl RangeBounds<usize>`.
     ///
     /// This routine also panics if the given range does not correspond to
     /// valid bounds in the haystack or the termination of a search.
@@ -349,9 +355,15 @@ impl<'h> Input<'h> {
     /// # Panics
     ///
     /// This routine will panic if the given range could not be converted
-    /// to a valid [`Range`]. For example, this would panic when given
-    /// `0..=usize::MAX` since it cannot be represented using a half-open
-    /// interval in terms of `usize`.
+    /// to a valid [`Range`]. Specifically, this panics when the range
+    /// cannot be represented using a half-open interval in terms of
+    /// `usize`. This happens in either of the following cases:
+    ///
+    /// * The end bound is `Bound::Included(usize::MAX)`, e.g., as given by
+    ///   `0..=usize::MAX`.
+    /// * The start bound is `Bound::Excluded(usize::MAX)`. Standard range
+    ///   syntax cannot produce an excluded start bound, so this is only
+    ///   reachable through a custom `impl RangeBounds<usize>`.
     ///
     /// This routine also panics if the given range does not correspond to
     /// valid bounds in the haystack or the termination of a search.
@@ -376,7 +388,9 @@ impl<'h> Input<'h> {
         // internal. Therefore, handling things like m..=n is a little awkward.
         let start = match range.start_bound() {
             Bound::Included(&i) => i,
-            // Can this case ever happen? Range syntax doesn't support it...
+            // Standard range syntax can't produce an excluded start bound,
+            // but a custom RangeBounds impl can. This panics on usize::MAX,
+            // as documented in this method's # Panics section.
             Bound::Excluded(&i) => i.checked_add(1).unwrap(),
             Bound::Unbounded => 0,
         };
@@ -1155,5 +1169,46 @@ pub enum StartKind {
 impl Default for StartKind {
     fn default() -> StartKind {
         StartKind::Unanchored
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A custom RangeBounds impl is the only way to construct an excluded
+    // start bound, which standard range syntax cannot produce. See:
+    // https://github.com/BurntSushi/aho-corasick/issues/176
+    struct ExcludedStart(usize);
+
+    impl core::ops::RangeBounds<usize> for ExcludedStart {
+        fn start_bound(&self) -> core::ops::Bound<&usize> {
+            core::ops::Bound::Excluded(&self.0)
+        }
+
+        fn end_bound(&self) -> core::ops::Bound<&usize> {
+            core::ops::Bound::Unbounded
+        }
+    }
+
+    #[test]
+    fn set_range_excluded_start() {
+        let mut input = Input::new("hello");
+        input.set_range(ExcludedStart(2));
+        assert_eq!(3..5, input.get_range());
+    }
+
+    #[test]
+    #[should_panic]
+    fn set_range_excluded_start_overflow() {
+        let mut input = Input::new("hello");
+        input.set_range(ExcludedStart(usize::MAX));
+    }
+
+    #[test]
+    #[should_panic]
+    fn set_range_included_end_overflow() {
+        let mut input = Input::new("hello");
+        input.set_range(0..=usize::MAX);
     }
 }
