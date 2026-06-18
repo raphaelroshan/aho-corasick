@@ -962,15 +962,14 @@ impl Match {
 
     /// Returns a new match with `offset` added to its span's `start` and `end`
     /// values.
+    ///
+    /// # Panics
+    ///
+    /// This panics if adding `offset` to either part of this match's span would
+    /// result in overflow.
     #[inline]
     pub fn offset(&self, offset: usize) -> Match {
-        Match {
-            pattern: self.pattern,
-            span: Span {
-                start: self.start() + offset,
-                end: self.end() + offset,
-            },
-        }
+        Match { pattern: self.pattern, span: self.span().offset(offset) }
     }
 }
 
@@ -1155,5 +1154,23 @@ pub enum StartKind {
 impl Default for StartKind {
     fn default() -> StartKind {
         StartKind::Unanchored
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn match_offset() {
+        let m = Match::new(PatternID::ZERO, 5..10);
+        assert_eq!(Match::new(PatternID::ZERO, 8..13), m.offset(3));
+    }
+
+    #[test]
+    #[should_panic]
+    fn match_offset_overflow() {
+        let m = Match::new(PatternID::ZERO, (usize::MAX - 10)..usize::MAX);
+        let _ = m.offset(100);
     }
 }
